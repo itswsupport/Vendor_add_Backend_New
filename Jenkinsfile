@@ -133,24 +133,14 @@ pipeline {
       }
     }
 
-    stage('Build & Test') {
+    stage('Build') {
       steps {
         sh 'chmod +x mvnw'
-        // The project has no tests yet (no src/test). If @SpringBootTest tests are added they
-        // start the full context against MySQL, so they get the same datasource the container
-        // will. retry(2): one flaky database connection does not fail the build; a real compile
-        // or test error fails both tries.
-        retry(2) {
-          sh '''
-            export SPRING_DATASOURCE_URL="${DB_BASE_URL%/}/${DB_NAME}?${DB_OPTIONS}"
-            export SPRING_DATASOURCE_USERNAME="${DB_USERNAME}"
-            export SPRING_DATASOURCE_PASSWORD="${DB_PASSWORD}"
-            ./mvnw -B clean package
-          '''
-        }
-      }
-      post {
-        always { junit testResults: 'target/surefire-reports/*.xml', allowEmptyResults: true }
+        // >> TESTS OFF for the test-server deployment. <<
+        // -DskipTests compiles and packages the jar without running any tests, so this stage
+        // needs no database. (The project has no src/test today, and the Dockerfile skips tests
+        // too.) Remove -DskipTests to turn tests back on.
+        sh './mvnw -B clean package -DskipTests'
       }
     }
 
@@ -485,8 +475,9 @@ Security Scans:
 - OWASP Dependency Check: Completed
 - Trivy Vulnerability Scan: Completed
 
+Tests: skipped (test-server deployment)
+
 View Trivy Report: ${env.BUILD_URL}Trivy_Vulnerability_Report/
-View Test Results: ${env.BUILD_URL}testReport/
 """)
       }
     }
@@ -503,7 +494,6 @@ Status: Failed
 Security Scans may have identified issues. Check:
 - Trivy Report: ${env.BUILD_URL}Trivy_Vulnerability_Report/
 - OWASP Report: ${env.BUILD_URL}artifact/dependency-check-report.html
-- Test Results: ${env.BUILD_URL}testReport/
 
 Please check the console output: ${env.BUILD_URL}console
 """)

@@ -1,0 +1,72 @@
+# VAS backend (Vendor_add_new, Spring Boot).
+#
+# The MySQL database is external (application.properties points at 192.168.100.30:3309/db_ems),
+# so there is no `db` service here; the container just needs to be able to route to it.
+#
+# Usage — the Dockerfile builds the jar itself in a Maven stage, so no local package step:
+#   docker compose up -d --build
+#   docker compose logs -f
+#   docker compose down
+#
+# Put real credentials in a .env file next to this one (never commit it) — see .env.example.
+
+services:
+  vas-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: vas-backend:latest
+    # The name the VAS UI proxies to (http://vas-backend:8094/vendor).
+    container_name: vas-backend
+    restart: unless-stopped
+
+    ports:
+      # host:container — 9094 on the host, 8094 inside (server.port in application.properties).
+      - "9094:8094"
+
+    environment:
+      # Spring relaxed binding: SPRING_DATASOURCE_URL overrides spring.datasource.url, etc.
+      # No password default on purpose — compose stops with this message if it is unset.
+      SPRING_DATASOURCE_URL: ${DB_URL:-jdbc:mysql://192.168.100.30:3309/db_ems?useSSL=false&allowPublicKeyRetrieval=true}
+      SPRING_DATASOURCE_USERNAME: ${DB_USERNAME:-root}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+
+      # Signs the sign-in tokens. Required — compose stops if it is unset, so the development
+      # value in application.properties is never used here. 32+ random characters.
+      APP_AUTH_TOKEN_SECRET: ${TOKEN_SECRET:?set TOKEN_SECRET in .env (32+ random characters)}
+
+      # false = any password is accepted (anyone who knows an employee code can sign in).
+      APP_LOGIN_PASSWORD_VERIFY: ${LOGIN_PASSWORD_VERIFY:-false}
+
+      # Mail stays console-print only (sender.send is also commented out in MailServiceImpl).
+      APP_MAIL_ENABLED: "false"
+
+      APP_UPLOAD_DIR: /upload/vendor/
+      TZ: Asia/Kolkata
+
+    # Attachments: the host folder survives a rebuild. It must be writable by uid 1001
+    # (the container's "spring" user).
+    volumes:
+      - ${UPLOAD_HOST_DIR:-/upload/vendor}:/upload/vendor
+
+    # The image sizes the heap as 75% of this limit.
+    mem_limit: 1536m
+
+    healthcheck:
+      # Same check as the image's HEALTHCHECK: a sign-in as employee 999999999, which does not
+      # exist. /auth/login is open and the lookup is a real query — HTTP 401 "User not found."
+      # = the database answered; 500 / 503 = it did not.
+      test: ["CMD-SHELL", "test \"$$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{\"empCode\":999999999,\"password\":\"healthcheck\"}' http://127.0.0.1:8094/vendor/auth/login)\" = \"401\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+
+    networks:
+      - vas
+
+networks:
+  # A compose-owned network — deliberately NOT named vas-net. That one is created by the Jenkins
+  # deploys, and Compose v2 refuses to adopt a network it did not create.
+  vas:
+    driver: bridge

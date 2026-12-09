@@ -11,7 +11,7 @@
 //   DB_URL            jdbc:mysql://192.168.100.30:3309   (shared with AMS / CLMS / PRPO …)
 //   DB_USERNAME       (shared)
 //   db-password       (shared)
-//   vas-token-secret  VAS's own, 32+ characters — signs the sign-in tokens
+//   vas-token-secret  NOT USED on the test server (see the environment block)
 //   nvd-api-key       the NVD API key the OWASP scan needs (shared)
 
 pipeline {
@@ -86,10 +86,11 @@ pipeline {
     DB_NAME     = 'db_ems'
     DB_OPTIONS  = 'useSSL=false&allowPublicKeyRetrieval=true'
 
-    // Signs the sign-in tokens — every API but /auth/login and /auth/logout needs one. VAS's OWN
-    // secret, not shared with any other app: a token from one app must not open another.
-    // (app.auth.token-secret in application.properties is for local development only.)
-    APP_AUTH_TOKEN_SECRET = credentials('vas-token-secret')
+    // >> TEST SERVER: no vas-token-secret credential. <<
+    // The sign-in tokens are signed with app.auth.token-secret from application.properties.
+    // For the live server, add a Jenkins credential "vas-token-secret" (Secret text, 32+ chars),
+    // put back:   APP_AUTH_TOKEN_SECRET = credentials('vas-token-secret')
+    // and add "-e APP_AUTH_TOKEN_SECRET \" to the docker run in Deploy.
 
     // >> CURRENTLY OFF for the test deployment. <<
     // 'false' skips the BCrypt check against emp_details_mst.emp_pass: anyone who knows an
@@ -335,7 +336,6 @@ pipeline {
             -e SPRING_DATASOURCE_URL \
             -e SPRING_DATASOURCE_USERNAME \
             -e SPRING_DATASOURCE_PASSWORD \
-            -e APP_AUTH_TOKEN_SECRET \
             -e APP_LOGIN_PASSWORD_VERIFY \
             -e APP_MAIL_ENABLED \
             -e APP_UPLOAD_DIR \

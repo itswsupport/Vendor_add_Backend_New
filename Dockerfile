@@ -22,13 +22,13 @@ COPY src ./src
 
 # -DskipTests: the project has no src/test today; if tests are added that start the Spring
 # context, they would open the database at 192.168.100.30:3309/db_ems, which a build machine
-# cannot be assumed to reach. Tests run in the Jenkins "Build & Test" stage instead.
+# cannot be assumed to reach. (Tests are also skipped in the Jenkins "Build" stage for now.)
 RUN mvn -B -DskipTests package
 
-# artifactId=vendor-addition, version=1.0.0 -> target/vendor-addition-1.0.0.jar.
-# Renamed so the runtime stage does not have to track the version. The sibling .jar.original
-# that spring-boot-maven-plugin leaves behind does not match *.jar.
-RUN cp target/vendor-addition-*.jar /build/app.jar
+# pom.xml sets <finalName>vendor-addition</finalName> -> target/vendor-addition.jar (no version
+# in the name). Copied to app.jar for the runtime stage. The sibling vendor-addition.jar.original
+# that spring-boot-maven-plugin leaves behind is not copied.
+RUN cp target/vendor-addition.jar /build/app.jar
 
 # ---------------------------------------------------------------------------
 # runner

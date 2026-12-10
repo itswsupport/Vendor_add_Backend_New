@@ -297,13 +297,22 @@ pipeline {
             fi
           fi
 
-          # The attachments folder must already exist on the host: a missing folder would be
-          # created by Docker as root and the app (uid 1001) could not write to it. It is NOT
-          # created or chowned from here — it holds every existing attachment.
-          if ! docker run --rm -v "${UPLOAD_HOST_DIR}:/check" alpine:3.20 test -d /check/. ; then
-            echo "upload folder ${UPLOAD_HOST_DIR} is not usable on the Docker host"
+          # The attachments folder: a new request creates <upload dir>/<request id>/ in it, so the
+          # app (uid 1001) must be able to WRITE to it — if not, "send request" fails with a 500
+          # while approve / resubmit still work. Created if missing, and only the top folder is
+          # handed to uid 1001 (NOT recursive): existing request folders and files are untouched.
+          docker run --rm --user root -v "${UPLOAD_HOST_DIR}:/upload-dir" alpine:3.20 \
+            sh -c 'chown 1001:1001 /upload-dir && chmod 775 /upload-dir'
+
+          # Verify as the app's own user, so a still-unwritable folder fails the deploy here
+          # instead of every "send request" failing later.
+          if ! docker run --rm --user 1001:1001 -v "${UPLOAD_HOST_DIR}:/upload-dir" alpine:3.20 \
+               sh -c 'touch /upload-dir/.write-test && rm /upload-dir/.write-test' ; then
+            echo "upload folder ${UPLOAD_HOST_DIR} is not writable by uid 1001 (the app user)"
+            docker run --rm -v "${UPLOAD_HOST_DIR}:/upload-dir" alpine:3.20 ls -ld /upload-dir
             exit 1
           fi
+          echo "upload folder ${UPLOAD_HOST_DIR} is writable by the app"
 
           # Idempotent: `create` fails once the network exists, the normal case.
           docker network create ${DOCKER_NETWORK} 2>/dev/null || true
